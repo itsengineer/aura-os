@@ -1,0 +1,36 @@
+{
+  "name": "aura",
+  "productName": "AURA",
+  "version": "1.0.0",
+  "description": "AURA - a local-first, open-source desktop AI companion and remote assistant.",
+  "author": "CYBER-BUDDY (https://github.com/itsengineer)",
+  "homepage": "https://github.com/itsengineer/aura-os#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/itsengineer/aura-os.git"
+  },
+  "bugs": {
+    "url": "https://github.com/itsengineer/aura-os/issues"
+  },
+  "main": "electron/main.js",
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "@google/genai": "^1.41.0",
+    "@jitsi/robotjs": "^0.6.21",
+    "axios": "^1.13.6",
+    "better-sqlite3": "12.11.1",
+    "dotenv": "^17.2.3",
+    "electron-updater": "^6.8.3",
+    "exceljs": "^4.4.0",
+    "js-yaml": "^4.3.2",
+    "mammoth": "^1.11.0",
+    "mime-types": "^3.0.2",
+    "open": "^11.0.0",
+    "pdf-parse": "^2.4.5",
+    "qrcode": "^1.5.4",
+    "screenshot-desktop": "^1.15.3",
+    "systeminformation": "^5.31.1",
+    "ws": "^8.21.3"
+  }
+}

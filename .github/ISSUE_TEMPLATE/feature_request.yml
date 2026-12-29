@@ -1,0 +1,46 @@
+name: Feature request
+description: Suggest an improvement or new capability for AURA.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do that AURA does not handle well today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behaviour or API you would like.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Voice companion
+        - Sub-agents
+        - OpenCode engine
+        - OpenCode Infinite integration
+        - Remote companion
+        - Face lock
+        - UI / UX
+        - Docs / packaging
+        - Other
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: This request does not depend on upstream ARIAL cloud/payment services.
+          required: false

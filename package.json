@@ -1,0 +1,28 @@
+{
+  "name": "aura-os",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AURA - local-first, open-source desktop AI companion (source run + packaging workspace)",
+  "author": "CYBER-BUDDY (https://github.com/itsengineer)",
+  "license": "MIT",
+  "homepage": "https://github.com/itsengineer/aura-os#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/itsengineer/aura-os.git"
+  },
+  "bugs": {
+    "url": "https://github.com/itsengineer/aura-os/issues"
+  },
+  "scripts": {
+    "run": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run.ps1",
+    "build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1",
+    "check": "node src/tools/check-source.js"
+  },
+  "devDependencies": {
+    "electron": "34.5.8",
+    "electron-builder": "26.18.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

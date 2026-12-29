@@ -1,0 +1,183 @@
+<p align="center">
+  <img src=".github/assets/banner.png" alt="AURA — local-first desktop AI companion" width="100%">
+</p>
+
+<h1 align="center">AURA</h1>
+
+<p align="center">
+  <strong>A local-first, open-source desktop AI companion with a heavy OpenCode agent engine.</strong><br>
+  Version 1.0.0 · Windows 10/11 x64 · Electron 34 · MIT (original code)
+</p>
+
+<p align="center">
+  <a href="https://github.com/itsengineer/aura-os/releases"><img alt="Release" src="https://img.shields.io/badge/release-v1.0.0-6c5ce7"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-00b4d8"></a>
+  <a href="NOTICE.md"><img alt="Third-party" src="https://img.shields.io/badge/third--party-GPL--3.0%20notices-555"></a>
+  <a href="https://github.com/itsengineer/aura-os/issues"><img alt="Issues" src="https://img.shields.io/badge/support-GitHub%20Issues-2ea44f"></a>
+</p>
+
+---
+
+## What is AURA?
+
+AURA is a desktop AI companion that runs on your own machine. It combines a voice-first assistant, a
+desktop companion with a face-lock privacy layer, remote control from your phone, local file memory, and a
+multi-agent sub-agent system — and it can hand heavy agent work to the **OpenCode agent engine**
+(a headless `opencode serve` backend, with optional **OpenCode Infinite** exit-IP rotation for free-tier
+limits).
+
+AURA 1.0.0 is a community continuation of **ARIAL OS Gen 1** by Alfaaz Khan (MIT). All upstream cloud,
+payment, and subscription paths are disabled in this release; AURA runs fully on your machine with your own
+model keys.
+
+> **Support:** please use [GitHub Issues](https://github.com/itsengineer/aura-os/issues) for bugs and help.
+> There is no email or WhatsApp support channel for this project.
+
+## Features
+
+- **Voice companion** — real-time voice conversation (`aura-voice`, Gemini Live), wake word, push-to-talk,
+  onboarding, and a light WebGL avatar.
+- **Desktop companion & remote control** — pair your phone with the desktop companion server
+  (`src/desktop/remote`, `src/packages/protocol`); watch it work and approve actions on the desktop.
+- **Face lock & privacy** — local face-landmark verification (`src/dist/facelock`) with PIN fallback.
+- **File & memory** — local SQLite memory service, file-memory tools, and configurable bootstrap/soul files
+  under `%APPDATA%\AURA` (dev sandbox: `.data\userdata`).
+- **Sub-agents** — Research, Coder, Planner, Writer and Evaluator roles (`SubAgentManager`).
+- **OpenCode agent engine (new in 1.0.0)** — heavy, long-running coding/research tasks are delegated to a
+  headless OpenCode backend over its local HTTP API. AURA never opens or embeds the OpenCode UI.
+- **OpenCode Infinite integration (new in 1.0.0)** — when a free-tier model answers `provider.free-limit`,
+  AURA can ask OpenCode Infinite to rotate the exit IP and retry the task. The GPL-3.0-only OpenCode Infinite
+  plugin sources are vendored under `src/integrations/opencode-infinite/` and used across a local
+  process/HTTP boundary.
+- **Local remote relay** — `src/services/free-relay` provides an HTTP + WebSocket relay for development and
+  LAN/self-hosted use (`run.bat` sets `AURA_USE_LOCAL_RELAY=1`).
+- **Privacy-first telemetry** — the telemetry module is a no-op that keeps its public exports; nothing is
+  sent anywhere.
+
+## Quick start (run from source, Windows)
+
+Requirements: **Windows 10/11 x64**, **Node.js 20+** (tested on Node 24), npm.
+
+```powershell
+git clone https://github.com/itsengineer/aura-os.git
+cd aura-os
+npm install                 # root dev tooling: electron 34.5.8 + electron-builder
+cd src; npm install; cd ..  # production dependencies (electron runtime, sqlite, etc.)
+run.bat                     # runs the source tree directly (no build step)
+```
+
+`run.bat -DryRun` boots the app, shows the window briefly and exits 0 — a quick smoke test.
+`run.bat -CloudOnly` starts just the local relay (`src/tools/cloud-server.js`) on port 8787.
+
+> **Dev sandbox:** `run.bat` / `scripts/run.ps1` are development tools. They isolate app data in
+> `.data\userdata` and set `AURA_USE_LOCAL_RELAY=1` / `AURA_FREE_RELAY_PORT=8787`. The product build never
+> uses this sandbox; an installed AURA uses `%APPDATA%\AURA`.
+
+See [docs/setup.md](docs/setup.md) for details, [docs/building.md](docs/building.md) for packaging, and
+[docs/troubleshooting.md](docs/troubleshooting.md) if something does not start.
+
+## OpenCode agent engine
+
+AURA's built-in sub-agent call is a single-shot Gemini request. For tasks that need tools, a workspace and
+many steps, AURA prefers the OpenCode engine:
+
+| Setting | Value |
+| --- | --- |
+| Sub-agent engine mode | `auto` (default), `opencode`, `gemini` — `sub_agent_config.json` → `engine` |
+| OpenCode options | `opencode: { agent, model, workspace, timeoutMs, maxLimitRetries, keepSessions }` |
+| Backend lookup | `AURA_OPENCODE_BIN` → OpenCode Infinite Rune CLI → npm `opencode-ai` backend → `opencode` on PATH |
+| Attach to an existing server | `AURA_OPENCODE_SERVER_URL` (+ `AURA_OPENCODE_PASSWORD`) |
+| Disable the engine | `AURA_OPENCODE_DISABLED=1` (or `enabled: false` in `opencode_engine_config.json`) |
+| Prefer npm over Rune CLI | `AURA_OPENCODE_PREFER=npm` |
+| Config file | `%APPDATA%\AURA\opencode_engine_config.json` |
+| Log file | `%APPDATA%\AURA\opencode-engine.log` |
+
+How it works:
+
+1. On the first task (or a status check) AURA locates an OpenCode binary and spawns
+   `opencode serve --hostname 127.0.0.1 --port <free>` with a random per-launch password. The server is
+   only reachable on loopback and is stopped when AURA exits.
+2. AURA detects whether the backend speaks the OpenCode v2 API (`/api/session/...`) or the stock v1 API
+   (`/session/...`) and creates a session in the task workspace (`Documents` by default).
+3. The sub-agent role prompt, task, context and history are sent as one prompt; AURA waits for the session
+   to become idle, collects the final assistant text, and parses the structured JSON
+   (`summary`, `content`, `structuredData`, `artifacts`). Plain text replies are wrapped in that schema.
+4. If the session fails with a free-tier limit (`provider.free-limit`, quota, 429, …) and the OpenCode
+   Infinite control API (`127.0.0.1:18130`) is available, AURA requests an exit-IP rotation and retries the
+   task up to `maxLimitRetries` times (default 3).
+5. In `auto` mode an unavailable or failed OpenCode engine falls back to AURA's built-in Gemini call and
+   reports `fallbackReason`. In `opencode` mode the task fails instead.
+6. The temporary OpenCode session is deleted afterwards unless `keepSessions` is true.
+
+IPC channels: `opencode-engine-status`, `opencode-engine-config`, `opencode-engine-run`,
+`opencode-engine-stop`, `opencode-infinite-status`, `opencode-infinite-rotate`.
+
+**Install the OpenCode backend:** either install the OpenCode Infinite Rune CLI (provides the Infinite engine
+and automatic IP rotation), or install the `opencode-ai` npm package, or point `AURA_OPENCODE_BIN` at any
+OpenCode binary. To enable free-limit rotation with a stock OpenCode server, install the vendored plugin from
+`src/integrations/opencode-infinite/plugin` (`install-release.ps1` or `install.ps1`).
+
+**License boundary:** OpenCode Infinite is **GPL-3.0-only**. Its sources are vendored unmodified in
+`src/integrations/opencode-infinite/` with their own `LICENSE`; AURA's MIT code never links against them — it
+only starts binaries and calls their local HTTP control API. Details, provenance and install steps:
+[docs/opencode-engine.md](docs/opencode-engine.md) and `src/integrations/opencode-infinite/AURA-VENDOR.md`.
+
+## Repository layout
+
+```
+aura-os/
+├─ run.bat / build.bat          dev run and packaging entry points
+├─ scripts/                     run.ps1 (source run, local relay) · build.ps1 (electron-builder)
+├─ electron-builder.yml         Windows x64 NSIS packaging config (appId com.cyberbuddy.aura)
+├─ build/                       installer/app icons (generated)
+├─ docs/                        architecture, setup, engine, configuration, remote, FAQ, privacy, roadmap
+├─ .github/                     banner + issue/PR templates
+└─ src/                         application source
+   ├─ electron/                 main process: main.js, preload.js, main/ipc/*, services/*
+   │  └─ services/              sub-agent-manager.js, opencode-engine.js, opencode-infinite.js, …
+   ├─ desktop/remote/           remote companion: relay client, pairing, tunnel, brain, tts
+   ├─ services/free-relay/      local relay server (HTTP + WebSocket)
+   ├─ packages/protocol/        remote protocol helpers
+   ├─ integrations/opencode-infinite/   vendored GPL-3.0-only OpenCode Infinite plugin (unmodified)
+   ├─ dist/                     prebuilt frontend bundle + media (required runtime assets; see below)
+   ├─ videos/                   bundled tutorial/avatar clips
+   ├─ public/                   public assets (logo)
+   ├─ aura-voice/               Python voice sidecar source (optional runtime)
+   ├─ aura-computer/            Python computer-use sidecar source (optional runtime)
+   ├─ tools/                    dev tools: cloud-server.js, extract-asar.js
+   └─ package.json              app manifest (entry: electron/main.js)
+```
+
+**Why is `src/dist` committed?** AURA's UI is shipped as a prebuilt Vite bundle (`src/dist/assets/index-aura.js`
+and friends). Rebuilding it requires the original frontend sources, which are not part of this repository, so
+the bundle and its media are committed as required runtime assets. Everything else that is generated
+(`node_modules/`, `release/`, `.data/`, logs, EXE/DLL/bytecode caches) is ignored.
+
+## Configuration
+
+AURA stores its data in `%APPDATA%\AURA` (packaged) or `.data\userdata` (dev sandbox). Model keys are stored
+through the OS-encrypted key store and can also come from environment variables
+(`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, …). See [docs/configuration.md](docs/configuration.md) for every
+path, environment variable and config file.
+
+## Security & privacy
+
+- No telemetry. No phone-home. No upstream cloud or payment endpoints.
+- Support requests go to GitHub Issues only.
+- The OpenCode server is spawned on `127.0.0.1` with a random per-launch password.
+- The local relay is for development/self-hosting; review [docs/remote.md](docs/remote.md) before exposing it
+  beyond your LAN.
+
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+
+## Credits & license
+
+- **AURA 1.0.0** — © 2026 CYBER-BUDDY · MIT License.
+- Based on **ARIAL OS Gen 1** — © 2025 Alfaaz Khan · MIT License
+  (upstream: <https://github.com/alfaazkhanofficial/Arial>).
+- Built-in agent backend: **OpenCode** (<https://opencode.ai>) via its local HTTP server API.
+- Optional free-limit IP rotation: **OpenCode Infinite** by jekooo
+  (<https://gitlab.com/jekooo/opencode-infinite>) · GPL-3.0-only, vendored separately.
+
+See [LICENSE](LICENSE), [NOTICE.md](NOTICE.md) and [CREDITS.md](CREDITS.md) for the full texts and
+third-party notices.

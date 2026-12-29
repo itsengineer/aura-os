@@ -1,0 +1,66 @@
+name: Bug report
+description: Something in AURA is broken or not behaving as documented.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please remove API keys, tokens and personal data from logs before posting.
+        Security issues: do **not** file them here — see SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: AURA version
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - App startup / window
+        - Voice companion
+        - Sub-agents (built-in Gemini)
+        - OpenCode engine
+        - OpenCode Infinite / IP rotation
+        - Remote companion / relay
+        - Face lock
+        - Memory / file memory
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 23H2 x64"
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Include the exact error message or behaviour you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: From `.data\logs\app.err.log`, `%APPDATA%\AURA\app_boot.log` or `%APPDATA%\AURA\opencode-engine.log` (redact secrets).
+      render: text
+  - type: input
+    id: backend
+    attributes:
+      label: OpenCode backend (if relevant)
+      placeholder: "Rune CLI / opencode-ai npm / none / unknown"

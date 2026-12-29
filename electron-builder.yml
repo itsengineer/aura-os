@@ -1,0 +1,72 @@
+# electron-builder configuration for AURA.
+# Invoked by scripts/build.ps1 with --projectDir src and this file as config.
+# Paths under "from" / "files" are relative to src\; output and build resources
+# are redirected to the project root.
+appId: com.cyberbuddy.aura
+productName: AURA
+copyright: Copyright (c) 2026 CYBER-BUDDY; based on ARIAL (c) Alfaaz Khan (MIT License)
+electronVersion: 34.5.8
+npmRebuild: false
+nodeGypRebuild: false
+buildDependenciesFromSource: false
+asar: true
+compression: normal
+
+directories:
+  output: ../release
+  buildResources: ../build
+
+files:
+  - package.json
+  - electron/**
+  - desktop/**
+  - services/**
+  - packages/**
+  - dist/**
+  - "!**/__pycache__/**"
+  - "!**/*.pyc"
+  - "!**/*.jsc"
+  - "!**/.DS_Store"
+
+asarUnpack:
+  - "**/*.node"
+  - "node_modules/better-sqlite3/**"
+  - "node_modules/@jitsi/robotjs/**"
+  - "node_modules/@napi-rs/**"
+
+extraResources:
+  - from: aura-voice
+    to: aura-voice
+  - from: aura-computer
+    to: aura-computer
+  - from: public
+    to: public
+  - from: videos
+    to: videos
+
+publish:
+  provider: generic
+  url: https://github.com/itsengineer/aura-os/releases/latest/download
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: icon.ico
+  executableName: AURA
+  artifactName: "${productName}-Setup-${version}.${ext}"
+  signAndEditExecutable: true
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: AURA
+  uninstallDisplayName: "AURA ${version}"
+  deleteAppDataOnUninstall: false
+  differentialPackage: false
+  artifactName: "${productName}-Setup-${version}.${ext}"

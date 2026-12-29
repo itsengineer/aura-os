@@ -1,0 +1,51 @@
+# Dependencies
+node_modules/
+src/node_modules/
+
+# Build / packaging output (never commit compiled artifacts)
+release/
+out/
+dist-electron/
+build/Release/
+*.exe
+*.dll
+*.node
+*.jsc
+*.pyc
+*.pyo
+__pycache__/
+*.log
+
+# Development sandbox (run.bat)
+.data/
+*.tmp
+*.bak
+
+# Environment & secrets
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+service.json
+service-local.json
+control.token
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Python
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Local test artefacts
+coverage/
+.tmp/
