@@ -46,14 +46,19 @@ run.bat -CloudOnly           # only the local relay on port 8787
 run.bat -RelayUrl http://... # use an external relay
 ```
 
-## 3. Configure model keys
+## 3. AI engine and model keys
 
-Open AURA's settings UI and add a Gemini API key (used by the voice companion and the built-in sub-agent
-fallback), or set `GEMINI_API_KEY` / `GOOGLE_API_KEY` in the environment for development. Keys are stored via
-the OS-encrypted key store in `%APPDATA%\AURA` (or `.data\userdata` in the sandbox).
+AURA's default AI engine is **OpenCode Infinite**. Install an OpenCode backend — the OpenCode Infinite Rune
+CLI is recommended (it brings the Infinite engine and automatic free-tier IP rotation); the `opencode-ai` npm
+package or any binary via `AURA_OPENCODE_BIN` also works. **No Gemini or other provider API key is needed** for
+chat, voice or sub-agents with the default engine. The Rune CLI comes with its own free model access, and voice
+uses local Windows speech (`System.Speech`).
 
-To use the heavy OpenCode engine you do **not** need a Gemini key, but you need an OpenCode backend installed
-(see [opencode-engine.md](opencode-engine.md)). The Rune CLI comes with its own free model access.
+If you prefer your own keys, open **Settings → AI Engine** and choose **Use my own API keys** (or set
+`"aiEngine": "provider"` in `opencode_engine_config.json`), then add a Gemini / OpenRouter / Anthropic key in
+Settings or set `GEMINI_API_KEY` / `GOOGLE_API_KEY` in the environment. Keys are stored via the OS-encrypted key
+store in `%APPDATA%\AURA` (or `.data\userdata` in the sandbox). In provider mode the voice companion uses
+Gemini Live again. See [opencode-engine.md](opencode-engine.md).
 
 ## 4. Optional Python sidecars
 

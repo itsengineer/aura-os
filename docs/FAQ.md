@@ -13,11 +13,14 @@ AURA is a community continuation of ARIAL OS Gen 1 by Alfaaz Khan (MIT). AURA ke
 in `LICENSE`, `NOTICE.md` and `CREDITS.md`, but all branding, cloud services, subscriptions and support
 channels of the upstream product are removed or disabled.
 
-### Do I need an OpenCode installation?
+### Do I need an OpenCode installation or a Gemini API key?
 
-No. Without OpenCode, sub-agents use AURA's built-in Gemini call (you need a Gemini API key). With an OpenCode
-backend installed (Rune CLI or `opencode-ai`), heavy sub-agent tasks are routed through OpenCode — with
-OpenCode Infinite's IP rotation helping when free-tier limits are hit.
+For the default setup you need an OpenCode backend (the OpenCode Infinite Rune CLI is recommended; the
+`opencode-ai` npm package or any binary via `AURA_OPENCODE_BIN` also works) but **no Gemini key**. OpenCode
+Infinite powers the main assistant chat, voice, and sub-agents, with its IP rotation helping when free-tier
+limits are hit. If you would rather use your own provider keys instead of OpenCode, open Settings → AI Engine
+and choose **Use my own API keys** — no OpenCode backend is needed in that mode, but the main assistant and
+voice then require a Gemini key (and Key-based sub-agents require `engine: "gemini"`).
 
 ### Does AURA use the OpenCode UI?
 

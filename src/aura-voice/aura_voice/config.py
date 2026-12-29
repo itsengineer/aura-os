@@ -56,11 +56,13 @@ CHARACTERS_DIR = ROOT / "characters"
 AUDIO_IN_SAMPLE_RATE = 16000
 AUDIO_OUT_SAMPLE_RATE = 24000
 
-PROVIDERS = ("anthropic", "gemini", "groq", "openrouter")
+# opencode = AURA's default local OpenCode Infinite brain (no provider key).
+PROVIDERS = ("opencode", "anthropic", "gemini", "groq", "openrouter")
 THINKING_LEVELS = ("low", "medium", "high")
 GENDER_NAMES = ("male", "female")
 MODES = ("cloud", "custom")
-VOICE_ENGINES = ("live", "tts")
+# local = Windows SAPI character voice (used with the opencode brain, no key).
+VOICE_ENGINES = ("live", "tts", "local")
 # Screen par nishana kaun lagaye. "off" = dimagh ko screen ke haath nahi milte.
 SCREEN_AIMS = ("off", "claude", "uitars")
 # Cloud par dimagh ka "provider" — sirf log aur ghalti ke code ke liye.
@@ -211,8 +213,8 @@ class ScreenLimits:
 
 @dataclass
 class Brain:
-    provider: str = "anthropic"  # anthropic | gemini | groq | openrouter
-    model: str = "claude-haiku-5-5"
+    provider: str = "opencode"  # opencode (default) | anthropic | gemini | groq | openrouter
+    model: str = "aura-opencode"
     thinking: str = "low"  # low | medium | high
 
 
@@ -234,7 +236,8 @@ class Keys:
     openrouter: str = ""
 
     def for_brain(self, provider: str) -> str:
-        return {"anthropic": self.anthropic, "gemini": self.gemini, "groq": self.groq, "openrouter": self.openrouter}.get(provider, "")
+        # opencode talks to AURA's loopback OpenCode gateway and needs no key.
+        return {"opencode": "local", "anthropic": self.anthropic, "gemini": self.gemini, "groq": self.groq, "openrouter": self.openrouter}.get(provider, "")
 
 
 def openrouter_claude(model: str) -> bool:
@@ -454,6 +457,8 @@ class Settings:
         """Wo model jo waqai bolega — log aur status ke liye."""
         if self.is_cloud:
             return "aura-cloud"
+        if self.voice_engine == "local":
+            return "local-windows-sapi"
         return self.voice.live_model if self.voice_engine == "live" else self.voice.model
 
     def public(self) -> dict[str, Any]:
@@ -813,6 +818,11 @@ def missing_keys(settings: Settings) -> list[str]:
     aur bolna hamesha Gemini key par hain, dimagh apne provider ki key par.
     AURA Cloud par koi key nahi lagti (login parse_app_config dekh chuka)."""
     if settings.is_cloud:
+        return []
+    # OpenCode Infinite default: the brain runs through AURA's local gateway,
+    # the voice is the local character voice and listening falls back to the
+    # local Windows recognizer, so no Gemini or provider key is needed at all.
+    if settings.brain.provider == "opencode":
         return []
     missing = [] if settings.keys.gemini else ["gemini"]
     if not settings.keys.for_brain(settings.brain.provider) and settings.brain.provider not in missing:

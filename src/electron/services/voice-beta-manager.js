@@ -95,7 +95,7 @@ const STDERR_TAIL_LINES = 40;
 const STDERR_REPORT_LINES = 20;
 const STDERR_REPORT_CHARS = 4000;
 
-const PROVIDERS = ['anthropic', 'gemini', 'groq', 'openrouter'];
+const PROVIDERS = ['opencode', 'anthropic', 'gemini', 'groq', 'openrouter'];
 // 14 Oct 2026 (the maintainer): Custom API par dimagh SIRF Claude — Anthropic ki apni key
 // par, ya OpenRouter par (sirf Claude ke models). Dono Claude SDK chalate hain, kaam
 // bhi karte hain. Groq Settings se hata (engine us ke liye ab bhi tayyar hai).
@@ -103,7 +103,9 @@ const PROVIDERS = ['anthropic', 'gemini', 'groq', 'openrouter'];
 // lagate hain. Wohi Claude Code harness (PC ka kaam, screen ke haath), model Gemini:
 // engine ka pul (aura_voice/gemini_relay.py) Claude ki zubaan Google ki zubaan mein
 // badalta hai. Ek hi Gemini key par sab: awaaz + dimagh.
-const AVAILABLE_PROVIDERS = ['anthropic', 'openrouter', 'gemini'];
+// opencode = OpenCode Infinite (default): no provider key needed; the engine
+// talks to AURA's loopback OpenCode gateway and speaks with a local TTS voice.
+const AVAILABLE_PROVIDERS = ['opencode', 'anthropic', 'openrouter', 'gemini'];
 const THINKING = ['low', 'medium', 'high'];
 // Raasta: 'cloud' = AURA Cloud, 'custom' = user ki apni keys.
 const MODES = ['cloud', 'custom'];
@@ -116,6 +118,9 @@ const GATEWAY_TIMEOUT_MS = 15 * 1000;
 // Naapa hua (12 Oct 2026, poori baat-cheet ka median jawab): Claude Haiku 5.5
 // 2.6 s, Gemini 3.5 Flash-Lite 2.3 s, Gemini 3.8 Flash 3.4 s.
 const DEFAULT_MODELS = {
+  // OpenCode Infinite via AURA's loopback gateway (model is chosen by the
+  // OpenCode engine's own config; this id only selects the gateway route).
+  opencode: 'aura-opencode',
   anthropic: 'claude-haiku-5-5',
   gemini: 'gemini-3.5-flash-lite',
   groq: 'openai/gpt-oss-120b',
@@ -185,7 +190,7 @@ const WORLD_SEARCH_ASK = 'List each separate story on its own line: what happene
 const RUN_MODES = new Set(['new', 'classic']);
 const RUN_STATUSES = new Set(['completed', 'failed', 'stopped']);
 const RUN_TRIGGERS = new Set(['user', 'cue', 'notice']);
-const RUN_ROUTES = new Set(['anthropic', 'openrouter', 'gemini']);
+const RUN_ROUTES = new Set(['opencode', 'anthropic', 'openrouter', 'gemini']);
 const RUN_KIND = /^[a-z0-9_]{1,40}$/;
 const RUN_TOOL = /^[A-Za-z0-9_.-]{1,64}$/;
 const RUN_MAX_TOOLS = 20;
@@ -474,11 +479,14 @@ class VoiceBetaManager {
    */
   _provider(config) {
     if (config.provider && this._available.includes(config.provider)) return config.provider;
+    // Default brain: OpenCode Infinite (no provider key needed).
+    if (this._available.includes('opencode')) return 'opencode';
     if (this._available.includes('anthropic') && (config.keys.anthropic || this._available.length === 1)) return 'anthropic';
     return this._available.includes('gemini') ? 'gemini' : this._available[0];
   }
 
   _brainKey(config, provider) {
+    if (provider === 'opencode') return 'opencode-local';
     if (provider === 'gemini') return this._geminiKey(config).key;
     if (provider === 'openrouter') return this._openRouterKey(config).key;
     return config.keys[provider] || '';
@@ -512,6 +520,10 @@ class VoiceBetaManager {
     // AURA Cloud par koi key nahi lagti (login aur plan start() par poochhe jate hain).
     if (this._mode(config) === 'cloud') return [];
     const provider = this._provider(config);
+    // OpenCode Infinite needs no provider key: the brain runs on AURA's local
+    // OpenCode gateway, TTS uses the local character voice and ears fall back
+    // to the local recogniser when no Gemini key is present.
+    if (provider === 'opencode') return [];
     const missing = [];
     if (!this._geminiKey(config).key) missing.push('gemini');
     if (!this._brainKey(config, provider) && !missing.includes(provider)) missing.push(provider);
@@ -695,7 +707,9 @@ class VoiceBetaManager {
     const aim = this._acts(config, provider) ? this._aim() : 'off';
     return {
       mode: 'custom',
-      voice: config.voice,
+      // OpenCode provider: replies are voiced locally in the active character's
+      // voice (no Gemini TTS key). Gemini keys, when present, only power ears.
+      voice: provider === 'opencode' ? 'local' : config.voice,
       keys: {
         gemini,
         // 14 Oct 2026: Settings mein sirf EK Gemini key — purani save hui backup key ab nahi chalti.
@@ -1690,17 +1704,18 @@ class VoiceBetaManager {
     const gemini = this._geminiKey(config);
     const char = activeCharacterService.getActiveCharacter();
     const provider = this._provider(config);
+    const local = provider === 'opencode';
     return {
       mode: this._mode(config),
-      voiceEngine: config.voice === 'tts' ? 'tts' : 'live',
+      voiceEngine: local ? 'local' : (config.voice === 'tts' ? 'tts' : 'live'),
       ttsModel: 'gemini-3.8-flash-tts',
       liveModel: 'gemini-3.8-live',
-      geminiKey: gemini.key || '',
+      geminiKey: local ? '' : (gemini.key || ''),
       geminiBackupKey: config.keys?.geminiBackup || '',
       voiceName: char?.voiceName || 'Aoede',
       characterId: char?.characterId || config.characterId || 'female_girlfriend',
       provider,
-      brainModel: config.models?.[provider] || 'gemini-3.5-flash-lite',
+      brainModel: config.models?.[provider] || (local ? 'aura-opencode' : 'gemini-3.5-flash-lite'),
     };
   }
 
@@ -1751,6 +1766,25 @@ class VoiceBetaManager {
     const config = this._read();
     const missing = this._missing(config);
     try {
+      // OpenCode Infinite default: make sure the loopback OpenCode gateway is
+      // running and hand its URL + bearer token to the Python voice engine.
+      if (this._provider(config) === 'opencode') {
+        try {
+          const { getOpenCodeGateway } = require('./opencode-gateway');
+          const gateway = await getOpenCodeGateway({ userDataDir: this.userDataDir }).start();
+          if (gateway && gateway.url) {
+            process.env.AURA_OPENCODE_GATEWAY_URL = gateway.url;
+            process.env.AURA_OPENCODE_GATEWAY_TOKEN = gateway.token;
+          }
+        } catch (gatewayErr) {
+          return {
+            ok: false,
+            code: 'opencode_unavailable',
+            message: gatewayErr?.message || String(gatewayErr),
+            missing,
+          };
+        }
+      }
       const waitFrom = Date.now();
       await this._ensureEngine();
       const engineWaitMs = Date.now() - waitFrom;
@@ -1794,6 +1828,14 @@ class VoiceBetaManager {
   /** Provider se models ki list — yehi chabi ki jaanch bhi hai. `key` na ho to mehfooz wali. */
   async checkProvider({ provider, key } = {}) {
     if (!PROVIDERS.includes(provider)) return { ok: false, code: 'bad_provider' };
+    if (provider === 'opencode') {
+      // Local OpenCode Infinite route: no key to check; report readiness.
+      return {
+        ok: true,
+        models: [{ id: 'aura-opencode', label: 'OpenCode Infinite (AURA gateway)', note: 'Default' }],
+        local: true,
+      };
+    }
     const config = this._read();
     const draft = cleanKey(key);
     const useKey = draft || this._brainKey(config, provider);

@@ -563,8 +563,42 @@ app.whenReady().then(async () => {
   console.log('[AURA] IPC domain handlers registered.');
   try { fs.appendFileSync(bootLog, '[BOOT] ' + new Date().toISOString() + ' PID=' + process.pid + ' Core managers & IPC domain handlers registered.\n'); } catch (_) {}
 
+  // 3b. AURA default engine: start the loopback OpenCode gateway (OpenAI-style
+  // + AURA chat for the voice engine and the live bridge) and the local
+  // Gemini-Live WebSocket bridge used by the prebuilt renderer for typed chat.
+  // Both are lazy with respect to the OpenCode server itself: nothing spawns
+  // until the first actual chat/task request.
+  try {
+    const { getOpenCodeGateway } = require('./services/opencode-gateway');
+    const gw = await getOpenCodeGateway({ userDataDir: app.getPath('userData') }).start();
+    if (gw && gw.url) {
+      process.env.AURA_OPENCODE_GATEWAY_URL = gw.url;
+      process.env.AURA_OPENCODE_GATEWAY_TOKEN = gw.token;
+    }
+    const { getOpenCodeLiveBridge } = require('./services/opencode-live-bridge');
+    const live = await getOpenCodeLiveBridge({ userDataDir: app.getPath('userData') }).start();
+    console.log(`[AURA] OpenCode gateway ${gw && gw.url ? gw.url : 'unavailable'}; live bridge ${live && live.ok ? 'listening' : 'unavailable'} (aiEngine=${(require('./services/opencode-engine').getOpenCodeEngine().getConfig().aiEngine || 'opencode')}).`);
+  } catch (ocBridgeErr) {
+    console.warn('[AURA] OpenCode bridge startup note:', ocBridgeErr.message);
+  }
+
   // 4. Create Main Application Window
   await createWindow();
+
+  // 4b. Warm up the default OpenCode Infinite backend in the background so the
+  // first chat/voice turn does not pay the cold start (server spawn + model
+  // catalogue refresh take 15-60s on a fresh machine). Skipped when the engine
+  // is disabled or the user explicitly opted into their own provider keys.
+  setTimeout(() => {
+    try {
+      const { getOpenCodeEngine } = require('./services/opencode-engine');
+      const engine = getOpenCodeEngine({ userDataDir });
+      const cfg = engine.getConfig();
+      if (cfg.enabled !== false && String(cfg.aiEngine || 'opencode') === 'opencode') {
+        engine.warmUp().catch(() => {});
+      }
+    } catch (_) {}
+  }, 3000).unref?.();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -592,6 +626,8 @@ app.on('before-quit', () => {
     const { getOpenCodeEngine } = require('./services/opencode-engine');
     getOpenCodeEngine().stop();
   } catch (_) {}
+  try { require('./services/opencode-live-bridge').getOpenCodeLiveBridge().stop(); } catch (_) {}
+  try { require('./services/opencode-gateway').getOpenCodeGateway().stop(); } catch (_) {}
 });
 
 app.on('window-all-closed', () => {
@@ -625,6 +661,8 @@ app.on('window-all-closed', () => {
       const { getOpenCodeEngine } = require('./services/opencode-engine');
       getOpenCodeEngine().stop();
     } catch (_) {}
+    try { require('./services/opencode-live-bridge').getOpenCodeLiveBridge().stop(); } catch (_) {}
+    try { require('./services/opencode-gateway').getOpenCodeGateway().stop(); } catch (_) {}
     if (productionServer) {
       productionServer.close();
     }

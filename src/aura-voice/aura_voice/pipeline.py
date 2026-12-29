@@ -82,6 +82,7 @@ from aura_voice.config import (
     agent_thinking,
     agent_tools,
     agent_workspace,
+    character_extras,
     claude_extra,
     claude_thinking,
     conversation_prompt,
@@ -96,6 +97,7 @@ from aura_voice.config import (
 from aura_voice.ears import GateSettings, SeamlessGeminiSTTService
 from aura_voice.floor import Floor
 from aura_voice.tts_gemini import ExpressiveSpeech, GeminiDirectedTTSService, KeySpeech, LiveSpeech, SpeechLanes
+from aura_voice.local_speech import LocalSpeech, LocalSTTService
 from aura_voice.turns import EMPTY_TURN_CUE, AURATurnStopStrategy, PushToTalkStopStrategy
 
 
@@ -136,8 +138,12 @@ def ptt_stop_strategy(user_params: LLMUserAggregatorParams) -> PushToTalkStopStr
     return None
 
 
-def build_stt(settings: Settings) -> SeamlessGeminiSTTService:
+def build_stt(settings: Settings) -> Any:
     ears = settings.ears
+    # OpenCode Infinite default: without a Gemini key, listen with the local
+    # Windows recognizer so voice works with zero provider keys.
+    if not settings.is_cloud and settings.brain.provider == "opencode" and not settings.keys.gemini:
+        return LocalSTTService(languages=list(ears.languages) if ears.languages else None)
     stt_settings = GeminiSTTService.Settings(
         model=ears.model,
         # Khali list = zubaan khud pehchano (code-switching ke liye).
@@ -339,6 +345,24 @@ def build_llm(settings: Settings, channel: AppChannel | None = None, bridge: Too
             settings=OpenAILLMService.Settings(model=cloud.brain_model, system_instruction=prompt, extra=extra),
         )
 
+    if brain.provider == "opencode":
+        from pipecat.services.openai.llm import OpenAILLMService
+
+        # AURA's default engine: OpenCode Infinite answers through the local
+        # OpenAI-compatible gateway started by the desktop app. No provider key.
+        base_url = os.environ.get("AURA_OPENCODE_GATEWAY_URL", "").strip().rstrip("/")
+        gateway_token = os.environ.get("AURA_OPENCODE_GATEWAY_TOKEN", "").strip()
+        if not base_url or not gateway_token:
+            raise ConfigError("runtime_missing", "OpenCode gateway is not running. Restart AURA and try again.")
+        return OpenAILLMService(
+            api_key=gateway_token,
+            base_url=f"{base_url}/v1",
+            settings=OpenAILLMService.Settings(
+                model=brain.model or "aura-opencode",
+                system_instruction=prompt,
+            ),
+        )
+
     key = settings.keys.for_brain(brain.provider)
     if brain.provider == "anthropic":
         from pipecat.services.anthropic.llm import AnthropicLLMService
@@ -392,7 +416,7 @@ def build_llm(settings: Settings, channel: AppChannel | None = None, bridge: Too
 
 def build_speaker(
     settings: Settings, notify: Callable[[dict[str, Any]], Awaitable[Any]] | None = None
-) -> CloudSpeech | LiveSpeech | ExpressiveSpeech:
+) -> Any:
     """Awaaz kahan se banegi — user ka chuna hua raasta (tts_gemini.py ke sar-e-warq par sab).
 
     `notify`: app ko paigham (Expressive ki hadd par "ab Standard se bol raha hoon").
@@ -404,6 +428,14 @@ def build_speaker(
 
     if settings.is_cloud:
         return CloudSpeech(url=settings.cloud.url, token=settings.cloud.token, voice=settings.voice_name)
+    if settings.voice_engine == "local":
+        extras = character_extras(settings.character.id)
+        return LocalSpeech(
+            character_id=settings.character.id,
+            character_name=settings.character.name,
+            gender=settings.character.gender,
+            style_hint=extras.get("natural_voice", ""),
+        )
     if settings.voice_engine == "live":
         return standard()
     lanes = SpeechLanes(

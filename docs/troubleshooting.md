@@ -17,14 +17,19 @@
 
 ## Sub-agent fails with “No API key configured”
 
-The built-in fallback needs a Gemini API key. Either save one in Settings (or set `GEMINI_API_KEY`), or use the
-OpenCode engine (`engine: "opencode"` or `auto` with an installed OpenCode backend). If OpenCode also failed,
-the error message includes both reasons.
+You are using the opt-in built-in Gemini path (`engine: "gemini"`, or `aiEngine: "provider"` without a key).
+Save a Gemini key in Settings (or set `GEMINI_API_KEY`), or switch back to the default OpenCode engine —
+`engine: "opencode"` for sub-agents and **Settings → AI Engine → OpenCode Infinite** for the assistant.
 
 ## OpenCode engine problems
 
 - **“OpenCode backend not found”** — install the OpenCode Infinite Rune CLI or `opencode-ai`, or set
-  `AURA_OPENCODE_BIN` to the executable path. Check `opencode-engine-status` via the app logs.
+  `AURA_OPENCODE_BIN` to the executable path. Check `opencode-engine-status` via the app logs or the Settings →
+  AI Engine card.
+- **First chat reply is slow once or times out** — the Rune server was cold, or another OpenCode/Rune server
+  was still busy. AURA warms the backend in the background ~3 s after the window opens
+  (`warm-up ready in …ms` in `opencode-engine.log`); session/prompt calls allow 60 s and the model catalogue is
+  cached for 10 minutes.
 - **“OpenCode server failed to start …”** — open `%APPDATA%\AURA\opencode-engine.log` (or
   `.data\userdata\opencode-engine.log` in the sandbox). Confirm the binary runs manually:
   `opencode-cli.exe --version` and `opencode-cli.exe serve --hostname 127.0.0.1 --port 28999` (stop with
@@ -48,6 +53,12 @@ the error message includes both reasons.
 
 - Voice and computer features need Python 3.11 with the packages from `src\aura-voice\requirements.txt` and
   `src\aura-computer\requirements.txt`. Without them, those features are disabled but the rest of AURA works.
+- A source copy without the bundled `voice-runtime` shows “AURA Voice is missing from this copy of AURA”; the
+  text assistant still works. If `aura-voice` fails with `runtime_missing`, confirm the gateway environment
+  (`AURA_OPENCODE_GATEWAY_URL` / `AURA_OPENCODE_GATEWAY_TOKEN`) reached the sidecar.
+- OpenCode voice uses local Windows SAPI speech: only voices installed under Windows Speech are available.
+  Male character presets fall back to the closest installed voice with a lower pitch/slower rate when no male
+  voice is installed. Add voices in Windows Settings → Time & language → Speech if needed.
 - Face lock assets are in `src\dist\facelock`; if the camera is unavailable, use the PIN fallback.
 
 ## Resetting data

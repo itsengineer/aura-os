@@ -1,11 +1,22 @@
 # Features
 
+## Default AI engine (OpenCode Infinite)
+
+AURA's default engine for the main assistant chat, voice, and sub-agents is **OpenCode Infinite** — a headless
+`opencode serve` backend on loopback, reached through the loopback OpenCode gateway (HTTP) and live bridge
+(WebSocket). No Gemini or other provider API key is required. Settings → AI Engine shows an **OpenCode
+Infinite** card with live status and an engine switch: keep the default, or choose **Use my own API keys** to
+switch the assistant to provider keys. See [opencode-engine.md](opencode-engine.md).
+
 ## Voice companion (`src/aura-voice`)
 
-Real-time voice conversation built on Gemini Live, with wake word, push-to-talk, onboarding voices and a light
-WebGL avatar in the desktop window. The Python sidecar (`server.py`, `agent_prompt.md`, `settings.toml`) is
-optional at runtime; AURA works without it (text-only). Cloud voice-beta features of the upstream project are
-disabled in AURA (`VoiceBetaManager` defaults to signed out; cloud handlers return `cloud_unavailable`).
+Real-time voice conversation with wake word, push-to-talk, onboarding voices and a light WebGL avatar in the
+desktop window. With OpenCode Infinite (default) the brain runs through AURA's loopback gateway and speech is
+handled locally on Windows: `System.Speech` dictation for listening and SAPI voice synthesis for replies in the
+active character's voice (`local_speech.py`, `local_sapi.ps1`) — no provider key needed. Provider mode keeps
+the Gemini Live path. The Python sidecar (`server.py`, `agent_prompt.md`, `settings.toml`) is optional at
+runtime; AURA works without it (text-only). Cloud voice-beta features of the upstream project are disabled in
+AURA (`VoiceBetaManager` defaults to signed out; cloud handlers return `cloud_unavailable`).
 
 ## Desktop companion & automation (`src/aura-computer`)
 
@@ -31,9 +42,8 @@ Planner, Writer, Evaluator — each with a structured JSON schema. Tasks can run
 
 Engines:
 
-- **OpenCode** (preferred when available) — heavy agent tasks with tools/workspace; see
-  [opencode-engine.md](opencode-engine.md).
-- **Gemini** (built-in fallback) — single structured call via `@google/genai`; requires a Gemini API key.
+- **OpenCode** (default) — tools/workspace-backed agent tasks; see [opencode-engine.md](opencode-engine.md).
+- **Gemini** (opt-in `engine: gemini`) — single structured call via `@google/genai`; requires a Gemini API key.
 
 ## Awareness, gestures, presence
 

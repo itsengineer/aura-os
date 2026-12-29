@@ -680,12 +680,52 @@ function registerAuthHandlers() {
 
   // ── AI Provider Tokens & Keys (BYOK - Bring Your Own Key) ──────────────────
 
+  // AURA's default engine is OpenCode Infinite (assistant engine 'opencode').
+  // The prebuilt renderer refuses to start its assistant session without a
+  // provider key, so when no real key is saved we hand it a clearly-marked
+  // placeholder. The preload shim routes those requests to AURA's loopback
+  // OpenCode gateway / live bridge; real keys are never touched or uploaded.
+  const openCodeEngine = () => {
+    const { getOpenCodeEngine } = require('../../services/opencode-engine');
+    return getOpenCodeEngine({ userDataDir: app.getPath('userData') });
+  };
+  const assistantUsesOpenCode = () => {
+    if (process.env.AURA_OPENCODE_DISABLED === '1') return false;
+    try {
+      const cfg = openCodeEngine().getConfig();
+      return cfg.enabled !== false && String(cfg.aiEngine || 'opencode') === 'opencode';
+    } catch (_) {
+      return true;
+    }
+  };
+  const OPENCODE_PLACEHOLDERS = {
+    gemini: 'AIzaAURA-OPENCODE-LOCAL-000000000000',
+    openrouter: 'sk-or-aura-opencode-local-0000000000000000',
+    openai: 'sk-aura-opencode-local-0000000000000000',
+    groq: 'gsk-aura-opencode-local-0000000000000000',
+  };
+  const withOpenCodePlaceholder = (provider, realKey) => {
+    if (realKey) return realKey;
+    return assistantUsesOpenCode() ? (OPENCODE_PLACEHOLDERS[provider] || '') : '';
+  };
+  // True for the runtime-only placeholder values handed to the prebuilt
+  // renderer in OpenCode mode. They must never be treated or saved as real
+  // keys (e.g. when the user clicks "Save & Apply" without typing a key).
+  const isOpenCodePlaceholder = (value) => {
+    const v = String(value || '').trim();
+    if (!v) return false;
+    if (Object.values(OPENCODE_PLACEHOLDERS).some((p) => v === p)) return true;
+    return /^(AIzaAURA-OPENCODE-LOCAL-|sk-or-aura-opencode-local-|sk-aura-opencode-local-|gsk-aura-opencode-local-)/i.test(v);
+  };
+
   ipcMain.handle('get-openai-token', async () => {
     const res = keyStore.readKey(paths.getOpenAIKeyPath(), ['apiKey', 'openaiKey', 'key']);
-    return res.saved ? (res.value || '') : (process.env.OPENAI_API_KEY || '');
+    const saved = res.saved && !isOpenCodePlaceholder(res.value) ? (res.value || '') : '';
+    return withOpenCodePlaceholder('openai', saved || (process.env.OPENAI_API_KEY || ''));
   });
   ipcMain.handle('save-openai-token', async (_event, arg) => {
     const token = typeof arg === 'string' ? arg : (arg?.token || arg?.apiKey || '');
+    if (isOpenCodePlaceholder(token)) return true;
     const cleanToken = (token || '').trim();
     if (!cleanToken) {
       keyStore.writeKeys(paths.getOpenAIKeyPath(), { apiKey: '', openaiKey: '', key: '' });
@@ -703,10 +743,12 @@ function registerAuthHandlers() {
 
   ipcMain.handle('get-openrouter-token', async () => {
     const res = keyStore.readKey(paths.getOpenRouterKeyPath(), ['apiKey', 'openrouterKey', 'key']);
-    return res.saved ? (res.value || '') : (process.env.OPENROUTER_API_KEY || '');
+    const saved = res.saved && !isOpenCodePlaceholder(res.value) ? (res.value || '') : '';
+    return withOpenCodePlaceholder('openrouter', saved || (process.env.OPENROUTER_API_KEY || ''));
   });
   ipcMain.handle('save-openrouter-token', async (_event, arg) => {
     const token = typeof arg === 'string' ? arg : (arg?.token || arg?.apiKey || '');
+    if (isOpenCodePlaceholder(token)) return true;
     const cleanToken = (token || '').trim();
     if (!cleanToken) {
       keyStore.writeKeys(paths.getOpenRouterKeyPath(), { apiKey: '', openrouterKey: '', key: '' });
@@ -724,10 +766,12 @@ function registerAuthHandlers() {
 
   ipcMain.handle('get-groq-token', async () => {
     const res = keyStore.readKey(paths.getGroqKeyPath(), ['apiKey', 'groqKey', 'key']);
-    return res.saved ? (res.value || '') : (process.env.GROQ_API_KEY || '');
+    const saved = res.saved && !isOpenCodePlaceholder(res.value) ? (res.value || '') : '';
+    return withOpenCodePlaceholder('groq', saved || (process.env.GROQ_API_KEY || ''));
   });
   ipcMain.handle('save-groq-token', async (_event, arg) => {
     const token = typeof arg === 'string' ? arg : (arg?.token || arg?.apiKey || '');
+    if (isOpenCodePlaceholder(token)) return true;
     const cleanToken = (token || '').trim();
     if (!cleanToken) {
       keyStore.writeKeys(paths.getGroqKeyPath(), { apiKey: '', groqKey: '', key: '' });
@@ -744,13 +788,15 @@ function registerAuthHandlers() {
   });
 
   ipcMain.handle('get-gemini-token', async () => {
+    let realKey = '';
     try {
       const res = keyStore.readKey(paths.getSecretKeyPath(), ['apiKey', 'geminiKey', 'key']);
-      if (res && res.saved && typeof res.value === 'string' && res.value.trim()) {
-        return res.value.trim();
+      if (res && res.saved && typeof res.value === 'string' && res.value.trim() && !isOpenCodePlaceholder(res.value)) {
+        realKey = res.value.trim();
       }
     } catch (_) { }
-    return process.env.GEMINI_API_KEY || (typeof DEFAULT_GEMINI_KEY !== 'undefined' ? DEFAULT_GEMINI_KEY : '');
+    if (!realKey) realKey = process.env.GEMINI_API_KEY || (typeof DEFAULT_GEMINI_KEY !== 'undefined' ? DEFAULT_GEMINI_KEY : '');
+    return withOpenCodePlaceholder('gemini', realKey);
   });
   ipcMain.handle('get-gemini-token-backup', async () => {
     try {
@@ -761,12 +807,13 @@ function registerAuthHandlers() {
     }
   });
   ipcMain.handle('save-gemini-token', async (_event, arg) => {
-    const rawToken = typeof arg === 'string' ? arg : (arg?.token || arg?.apiKey || '');
+    const rawArg = typeof arg === 'string' ? arg : (arg?.token || arg?.apiKey || '');
+    const rawToken = isOpenCodePlaceholder(rawArg) ? '' : rawArg;
     const backupToken = typeof arg === 'object' && arg !== null ? (arg.backupToken || arg.backupKey || '') : '';
-    const keyToSave = rawToken && rawToken.trim() ? rawToken.trim() : DEFAULT_GEMINI_KEY;
-    keyStore.writeKeys(paths.getSecretKeyPath(), { apiKey: keyToSave, geminiKey: keyToSave, key: keyToSave, backupKey: backupToken });
     const cleanToken = (rawToken || '').trim();
     const cleanBackup = (backupToken || '').trim();
+    const keyToSave = cleanToken || DEFAULT_GEMINI_KEY;
+    keyStore.writeKeys(paths.getSecretKeyPath(), { apiKey: keyToSave, geminiKey: keyToSave, key: keyToSave, backupKey: backupToken });
     if (!cleanToken) {
       keyStore.writeKeys(paths.getSecretKeyPath(), { apiKey: '', geminiKey: '', key: '', backupKey: cleanBackup });
       return true;
@@ -793,10 +840,12 @@ function registerAuthHandlers() {
   const getAnthropicKeyPath = () => paths.getAnthropicKeyPath ? paths.getAnthropicKeyPath() : path.join(app.getPath('userData'), 'anthropic_key.json');
   ipcMain.handle('get-anthropic-token', async () => {
     const res = keyStore.readKey(getAnthropicKeyPath(), ['apiKey', 'anthropicKey', 'key']);
-    return res.saved ? (res.value || '') : (process.env.ANTHROPIC_API_KEY || '');
+    const saved = res.saved && !isOpenCodePlaceholder(res.value) ? (res.value || '') : '';
+    return saved || (process.env.ANTHROPIC_API_KEY || '');
   });
   ipcMain.handle('save-anthropic-token', async (_event, arg) => {
     const token = typeof arg === 'string' ? arg : (arg?.token || arg?.apiKey || '');
+    if (isOpenCodePlaceholder(token)) return true;
     const cleanToken = (token || '').trim();
     const p = getAnthropicKeyPath();
     if (!cleanToken) {
@@ -890,12 +939,14 @@ function registerAuthHandlers() {
         subAgents: Array.isArray(cfg.subAgents) ? cfg.subAgents : ['research', 'coder', 'planner', 'writer', 'evaluator'],
         concurrency: Number(cfg.concurrency) || 5,
         maxHistoryPerSession: Number(cfg.maxHistoryPerSession) || 50,
-        engine: (cfg.engine === 'opencode' || cfg.engine === 'gemini') ? cfg.engine : 'auto',
+        ...cfg,
+        // Default engine: OpenCode Infinite. 'auto' from older configs migrates
+        // to 'opencode' too; only an explicit 'gemini' opts out.
+        engine: cfg.engine === 'gemini' ? 'gemini' : 'opencode',
         opencode: Object.assign(
           { agent: 'build', model: '', workspace: '', timeoutMs: 240000, maxLimitRetries: 3, keepSessions: false },
           cfg.opencode && typeof cfg.opencode === 'object' ? cfg.opencode : {}
         ),
-        ...cfg,
       };
     } catch (_) {
       return {
@@ -908,7 +959,7 @@ function registerAuthHandlers() {
         subAgents: ['research', 'coder', 'planner', 'writer', 'evaluator'],
         concurrency: 5,
         maxHistoryPerSession: 50,
-        engine: 'auto',
+        engine: 'opencode',
         opencode: { agent: 'build', model: '', workspace: '', timeoutMs: 240000, maxLimitRetries: 3, keepSessions: false },
       };
     }

@@ -42,13 +42,22 @@ const { getOpenCodeInfinite } = require('./opencode-infinite');
 
 const DEFAULT_CONFIG = Object.freeze({
   enabled: true,
+  // AURA's assistant engine: 'opencode' = OpenCode Infinite powers the main
+  // assistant chat, voice brain and sub-agents (no provider API key needed);
+  // 'provider' = use the user's own Gemini / Claude / OpenRouter keys instead.
+  aiEngine: 'opencode',
   agent: 'build',
+  // Agent used for conversational turns (main chat + voice) and their timeout.
+  chatAgent: 'build',
+  chatTimeoutMs: 180000,
   model: '',
   workspace: '',
   timeoutMs: 240000,
   maxLimitRetries: 3,
   keepSessions: false,
 });
+
+const AI_ENGINES = ['opencode', 'provider'];
 
 const LIMIT_RX = /free[-_.\s]?limit|provider\.free-limit|usage limit|limit reached|rate.?limit|too many requests|quota|429/i;
 
@@ -282,7 +291,11 @@ class OpenCodeEngine {
   saveConfig(patch) {
     const next = Object.assign({}, this.getConfig(), patch && typeof patch === 'object' ? patch : {});
     next.enabled = next.enabled !== false;
+    next.aiEngine = AI_ENGINES.includes(String(next.aiEngine || '').toLowerCase())
+      ? String(next.aiEngine).toLowerCase()
+      : DEFAULT_CONFIG.aiEngine;
     next.timeoutMs = Math.max(10000, Math.min(1800000, Number(next.timeoutMs) || DEFAULT_CONFIG.timeoutMs));
+    next.chatTimeoutMs = Math.max(15000, Math.min(1800000, Number(next.chatTimeoutMs) || DEFAULT_CONFIG.chatTimeoutMs));
     next.maxLimitRetries = Math.max(0, Math.min(10, Number(next.maxLimitRetries) || 0));
     next.keepSessions = !!next.keepSessions;
     this._config = next;
@@ -530,7 +543,10 @@ class OpenCodeEngine {
   async listModels() {
     await this.ensureServer();
     const now = Date.now();
-    if (this._modelsCache && now - this._modelsCacheAt < 60000) return this._modelsCache;
+    // The v2 model catalogue is slow to build on a cold server (several
+    // seconds per call while models.dev refreshes) and rarely changes, so keep
+    // a populated list for 10 minutes instead of re-fetching every minute.
+    if (this._modelsCache && this._modelsCache.length && now - this._modelsCacheAt < 600000) return this._modelsCache;
     const server = this._server;
     let out = [];
     if (server.api === 'v2') {
@@ -557,16 +573,36 @@ class OpenCodeEngine {
     return out;
   }
 
-  async _waitForModels(maxWaitMs = 25000) {
+  async _waitForModels(maxWaitMs = 30000) {
     const deadline = Date.now() + maxWaitMs;
     let models = [];
     do {
       try { models = await this.listModels(); } catch (_) { models = []; }
       if (models.length) return models;
-      await sleep(1200);
+      await sleep(600);
       this._modelsCacheAt = 0;
     } while (Date.now() < deadline);
     return models;
+  }
+
+  /**
+   * Background warm-up: spawn the OpenCode server and populate the model
+   * catalogue while the user is still looking at the home screen. Without this
+   * the first chat pays the whole cold start (server spawn + model refresh).
+   */
+  async warmUp() {
+    const cfg = this.getConfig();
+    if (cfg.enabled === false || process.env.AURA_OPENCODE_DISABLED === '1') return { ok: false, skipped: true };
+    const startedAt = Date.now();
+    try {
+      const server = await this.ensureServer();
+      const models = server.api === 'v2' ? await this._waitForModels(30000) : [];
+      this._log(`warm-up ready in ${Date.now() - startedAt}ms (api=${server.api}, models=${models.length})`);
+      return { ok: true, api: server.api, models: models.length, elapsedMs: Date.now() - startedAt };
+    } catch (err) {
+      this._log(`warm-up failed: ${err && err.message ? err.message : err}`);
+      return { ok: false, error: err && err.message ? err.message : String(err), elapsedMs: Date.now() - startedAt };
+    }
   }
 
   // ── Status ────────────────────────────────────────────────────────────────
@@ -642,7 +678,8 @@ class OpenCodeEngine {
 
     if (server.api === 'v2') {
       // Free-tier models appear shortly after the server starts (models.dev refresh).
-      const models = await this._waitForModels(20000);
+      // Once the catalogue is cached this returns immediately.
+      const models = await this._waitForModels(30000);
       if (!modelRef && models.length && cfg.model) {
         // config.model was set but failed to parse — ignore and let OpenCode choose its default.
       }
@@ -742,7 +779,9 @@ class OpenCodeEngine {
     bodies.push({ title, location: { directory: workspace } });
     let lastErr = '';
     for (const body of bodies) {
-      const res = await this._api('POST', '/api/session', body, 20000);
+      // Session creation and the first prompt can be slow while the Rune server
+      // settles (8-20s observed on a cold start), so give them plenty of room.
+      const res = await this._api('POST', '/api/session', body, 60000);
       if (res.status >= 200 && res.status < 300 && res.data && res.data.data && res.data.data.id) {
         created = res.data.data;
         break;
@@ -753,7 +792,7 @@ class OpenCodeEngine {
     const sid = created.id;
 
     try {
-      const promptRes = await this._api('POST', `/api/session/${encodeURIComponent(sid)}/prompt`, { text: prompt }, 20000);
+      const promptRes = await this._api('POST', `/api/session/${encodeURIComponent(sid)}/prompt`, { text: prompt }, 60000);
       if (promptRes.status < 200 || promptRes.status >= 300) {
         const detail = (promptRes.data && (promptRes.data.message || promptRes.data._tag)) || promptRes.text || '';
         throw new Error(`session.prompt ${promptRes.status}: ${detail}`);
@@ -766,7 +805,7 @@ class OpenCodeEngine {
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
         await sleep(1500);
-        const res = await this._api('GET', `/api/session/${encodeURIComponent(sid)}`, undefined, 15000);
+        const res = await this._api('GET', `/api/session/${encodeURIComponent(sid)}`, undefined, 25000);
         if (res.status >= 200 && res.status < 300 && res.data && res.data.data) {
           session = res.data.data;
           const t = session.time || {};
@@ -780,7 +819,7 @@ class OpenCodeEngine {
         try { await this._api('POST', `/api/session/${encodeURIComponent(sid)}/interrupt`, {}, 10000); } catch (_) {}
       }
 
-      const msgRes = await this._api('GET', `/api/session/${encodeURIComponent(sid)}/message?limit=40&order=desc`, undefined, 20000);
+      const msgRes = await this._api('GET', `/api/session/${encodeURIComponent(sid)}/message?limit=40&order=desc`, undefined, 30000);
       const list = msgRes.data && Array.isArray(msgRes.data.data) ? msgRes.data.data : [];
       const summary = this._summarizeMessages(list);
       const outcome = summary.outcome || (session && session.outcome) || '';
@@ -880,4 +919,5 @@ module.exports = {
   parseModelRef,
   findOpenCodeBin,
   DEFAULT_CONFIG,
+  AI_ENGINES,
 };

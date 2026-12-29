@@ -860,12 +860,14 @@ function registerSystemHandlers(options = {}) {
             subAgents: Array.isArray(parsed.subAgents) ? parsed.subAgents : ['research', 'coder', 'planner', 'writer', 'evaluator'],
             concurrency: Number(parsed.concurrency) || 5,
             maxHistoryPerSession: Number(parsed.maxHistoryPerSession) || 50,
-            engine: (parsed.engine === 'opencode' || parsed.engine === 'gemini') ? parsed.engine : 'auto',
+            ...parsed,
+            // Default engine: OpenCode Infinite. 'auto' from older configs
+            // migrates to 'opencode'; only an explicit 'gemini' opts out.
+            engine: parsed.engine === 'gemini' ? 'gemini' : 'opencode',
             opencode: Object.assign(
               { agent: 'build', model: '', workspace: '', timeoutMs: 240000, maxLimitRetries: 3, keepSessions: false },
               parsed.opencode && typeof parsed.opencode === 'object' ? parsed.opencode : {}
             ),
-            ...parsed,
           };
         }
       }
@@ -880,7 +882,7 @@ function registerSystemHandlers(options = {}) {
       subAgents: ['research', 'coder', 'planner', 'writer', 'evaluator'],
       concurrency: 5,
       maxHistoryPerSession: 50,
-      engine: 'auto',
+      engine: 'opencode',
       opencode: { agent: 'build', model: '', workspace: '', timeoutMs: 240000, maxLimitRetries: 3, keepSessions: false },
     };
   });
@@ -1016,6 +1018,101 @@ function registerSystemHandlers(options = {}) {
       return await getOpenCodeInfinite().rotate(options && typeof options === 'object' ? options : {});
     } catch (err) {
       return { ok: false, rotated: false, error: err?.message || String(err) };
+    }
+  });
+
+  // ── AURA default engine (OpenCode Infinite) ────────────────────────────────
+  // Sync information for the preload shim: where the loopback OpenCode live
+  // bridge / gateway listen and whether the main assistant should use them.
+  const buildOpenCodeLiveInfo = () => {
+    try {
+      const { getOpenCodeEngine } = require('../../services/opencode-engine');
+      const engine = getOpenCodeEngine({ userDataDir: app.getPath('userData') });
+      const cfg = engine.getConfig();
+      const { getOpenCodeLiveBridge } = require('../../services/opencode-live-bridge');
+      const bridge = getOpenCodeLiveBridge({ userDataDir: app.getPath('userData') }).info();
+      let gw = { url: '', token: '' };
+      try {
+        const { getOpenCodeGateway } = require('../../services/opencode-gateway');
+        const ginfo = getOpenCodeGateway().info();
+        if (ginfo && ginfo.ok) gw = { url: ginfo.url, token: ginfo.token };
+      } catch (_) {}
+      const aiEngine = cfg.aiEngine || 'opencode';
+      const disabled = process.env.AURA_OPENCODE_DISABLED === '1';
+      return {
+        ok: true,
+        aiEngine,
+        engineEnabled: cfg.enabled !== false,
+        enabled: cfg.enabled !== false && !disabled && aiEngine === 'opencode' && !!bridge.ok && !!bridge.wsUrl,
+        bridgeRunning: !!(bridge && bridge.ok),
+        bridgeEnabled: !!(bridge && bridge.enabled),
+        wsUrl: (bridge && bridge.wsUrl) || '',
+        gatewayUrl: gw.url,
+        gatewayToken: gw.token,
+        agent: cfg.chatAgent || cfg.agent || 'build',
+        model: cfg.model || '',
+      };
+    } catch (err) {
+      return { ok: false, aiEngine: 'opencode', enabled: false, error: err?.message || String(err) };
+    }
+  };
+
+  try { ipcMain.removeAllListeners('opencode-live-info-sync'); } catch (_) {}
+  ipcMain.on('opencode-live-info-sync', (event) => {
+    event.returnValue = buildOpenCodeLiveInfo();
+  });
+
+  safeHandle('opencode-live-info', async () => buildOpenCodeLiveInfo());
+
+  safeHandle('opencode-ai-engine', async (_event, patch) => {
+    try {
+      const { getOpenCodeEngine } = require('../../services/opencode-engine');
+      const engine = getOpenCodeEngine({ userDataDir: app.getPath('userData') });
+      const mode = patch && typeof patch === 'object' ? patch.mode : patch;
+      if (mode === undefined || mode === null || mode === '') {
+        const cfg = engine.getConfig();
+        return { ok: true, aiEngine: cfg.aiEngine || 'opencode', config: cfg };
+      }
+      const next = String(mode).toLowerCase() === 'provider' ? 'provider' : 'opencode';
+      const saved = engine.saveConfig({ aiEngine: next });
+      if (!saved.ok) return { ok: false, error: saved.error, aiEngine: engine.getConfig().aiEngine };
+      return { ok: true, aiEngine: saved.config.aiEngine, config: saved.config };
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
+    }
+  });
+
+  safeHandle('opencode-chat', async (_event, payload) => {
+    try {
+      const { getOpenCodeGateway } = require('../../services/opencode-gateway');
+      const gateway = getOpenCodeGateway({ userDataDir: app.getPath('userData') });
+      if (!gateway.isRunning()) await gateway.start();
+      const body = payload && typeof payload === 'object' ? payload : { prompt: String(payload || '') };
+      return await gateway.complete(body, { spoken: !!body.spoken });
+    } catch (err) {
+      return { ok: false, engine: 'opencode', error: err?.message || String(err) };
+    }
+  });
+
+  safeHandle('opencode-voice-config', async () => {
+    try {
+      const { getOpenCodeEngine } = require('../../services/opencode-engine');
+      const engine = getOpenCodeEngine({ userDataDir: app.getPath('userData') });
+      const cfg = engine.getConfig();
+      let character = null;
+      try { character = require('../../services/active-character').getActiveCharacter(); } catch (_) {}
+      const { getOpenCodeGateway } = require('../../services/opencode-gateway');
+      const ginfo = getOpenCodeGateway().info();
+      return {
+        ok: true,
+        aiEngine: cfg.aiEngine || 'opencode',
+        gatewayReady: !!(ginfo && ginfo.ok),
+        model: 'aura-opencode',
+        tts: 'local-character-voice',
+        character,
+      };
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
     }
   });
 }

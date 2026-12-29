@@ -23,10 +23,10 @@ const DEFAULT_OPENCODE = {
 const DEFAULT_CONFIG = {
   enabled: true,
   // Execution engine for sub-agents:
+  //   'opencode' → OpenCode Infinite backend (default; fails if unavailable)
   //   'auto'     → OpenCode backend when available, otherwise built-in Gemini call
-  //   'opencode' → always OpenCode backend (fails if unavailable)
   //   'gemini'   → built-in single-shot Gemini call only
-  engine: 'auto',
+  engine: 'opencode',
   modelId: 'gemini-3.5-flash-lite',
   autoDelegate: true,
   model: 'gemini-3.5-flash-lite',
@@ -309,9 +309,11 @@ class SubAgentManager {
 
   _enginePreference(taskConfig = {}, options = {}) {
     const raw = String(
-      (taskConfig && taskConfig.engine) || (options && options.engine) || this.config.engine || 'auto'
+      (taskConfig && taskConfig.engine) || (options && options.engine) || this.config.engine || 'opencode'
     ).toLowerCase();
-    return (raw === 'opencode' || raw === 'gemini') ? raw : 'auto';
+    if (raw === 'gemini') return 'gemini';
+    if (raw === 'auto') return 'auto';
+    return 'opencode';
   }
 
   saveConfig(newConfig) {
@@ -324,10 +326,10 @@ class SubAgentManager {
         this.config.opencode || {},
         cfg.opencode && typeof cfg.opencode === 'object' ? cfg.opencode : {}
       );
-      const engine = String(cfg.engine || this.config.engine || 'auto').toLowerCase();
+      const engine = String(cfg.engine || this.config.engine || 'opencode').toLowerCase();
       this.config = Object.assign({}, this.config, cfg, {
         enabled: cfg.enabled !== undefined ? Boolean(cfg.enabled) : true,
-        engine: (engine === 'opencode' || engine === 'gemini') ? engine : 'auto',
+        engine: (engine === 'gemini' || engine === 'auto') ? engine : 'opencode',
         modelId,
         model: modelId,
         opencode: nextOpenCode,

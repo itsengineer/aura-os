@@ -56,9 +56,10 @@ fallbacks when the matching `AURA_*` variable is not set.
 | --- | --- |
 | `AURA_OPENCODE_BIN` | explicit path to an `opencode` / `opencode-cli` binary or `.js` entry |
 | `AURA_OPENCODE_PREFER=npm` | prefer the npm backend over the Rune CLI |
-| `AURA_OPENCODE_DISABLED=1` | disable the OpenCode engine (`auto` falls back to Gemini) |
+| `AURA_OPENCODE_DISABLED=1` | disable OpenCode for this run (chat/voice fail over to nothing; sub-agents need `engine: gemini`) |
 | `AURA_OPENCODE_SERVER_URL` | attach to an already-running OpenCode server instead of spawning one |
 | `AURA_OPENCODE_PASSWORD` | password for the attached server |
+| `AURA_OPENCODE_GATEWAY_URL` / `AURA_OPENCODE_GATEWAY_TOKEN` | set by AURA at boot for child processes (e.g. `aura-voice`); loopback OpenAI-compatible gateway |
 | `OPENCODE_CONFIG_CONTENT` | passed through to a spawned stock OpenCode server if you set it yourself |
 | `INFINITE_SIDECAR` / `INFINITE_STATE_DIR` | override OpenCode Infinite sidecar binary / state directory |
 
@@ -69,7 +70,7 @@ fallbacks when the matching `AURA_*` variable is not set.
 ```json
 {
   "enabled": true,
-  "engine": "auto",
+  "engine": "opencode",
   "modelId": "gemini-3.5-flash-lite",
   "model": "gemini-3.5-flash-lite",
   "autoDelegate": true,
@@ -89,15 +90,16 @@ fallbacks when the matching `AURA_*` variable is not set.
 }
 ```
 
-- `engine`: `auto` (default; OpenCode when available, otherwise Gemini), `opencode` (always OpenCode), or
-  `gemini` (built-in call only).
-- `model` / `modelId`: Gemini model used by the built-in call.
+- `engine`: `opencode` (default; always OpenCode), or `gemini` (built-in single-shot call only). Legacy `auto`
+  values are migrated to `opencode`.
+- `model` / `modelId`: Gemini model used by the built-in call (only when `engine` is `gemini`).
 - `opencode.model`: OpenCode model ref `provider/model` or `provider/model#variant`; empty uses the server default.
 
 ### `opencode_engine_config.json`
 
-See [opencode-engine.md](opencode-engine.md#configuration). Keys: `enabled`, `agent`, `model`, `workspace`,
-`timeoutMs`, `maxLimitRetries`, `keepSessions`.
+See [opencode-engine.md](opencode-engine.md#configuration). Keys: `enabled`, `aiEngine` (`opencode` default |
+`provider`), `agent`, `chatAgent`, `chatTimeoutMs`, `model`, `workspace`, `timeoutMs`, `maxLimitRetries`,
+`keepSessions`.
 
 ## Secrets
 
